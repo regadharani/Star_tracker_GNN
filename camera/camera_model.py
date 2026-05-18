@@ -219,6 +219,7 @@ class StarTrackerCamera:
             'vmag': catalogue['vmag'][idx],
             'body_vectors': star_body[idx],
             'inertial_vectors': catalogue['unit_vectors'][idx],
+            'catalogue_indices': idx,
         }
 
     def _apply_distortion(self, x, y):

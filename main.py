@@ -68,7 +68,7 @@ def load_resources():
     return catalogue, tri_db
 
 
-def process_single_image(filepath, catalogue, tri_db, verbose=False):
+def process_single_image(filepath, catalogue, tri_db, method='triangle', verbose=False):
     """
     Run the full pipeline on a single FITS image.
 
@@ -92,6 +92,7 @@ def process_single_image(filepath, catalogue, tri_db, verbose=False):
     from modules.m3_star_detection import detect_stars
     from modules.m4_pixel_to_vector import convert_pixels_to_vectors
     from modules.m5_triangle_match import match_stars
+    from modules.m6_gnn_match import match_stars_gnn
     from modules.m7_quest import quest_from_matches
     from modules.m9_output import format_output
     from camera.camera_model import StarTrackerCamera
@@ -136,14 +137,20 @@ def process_single_image(filepath, catalogue, tri_db, verbose=False):
     star_vectors = convert_pixels_to_vectors(detected_stars, camera)
     print(f"  [M4] Computed {len(star_vectors)} body-frame vectors")
 
-    # Module 5: Triangle matching
-    matches, success = match_stars(star_vectors, tri_db, catalogue)
-    print(f"  [M5] Triangle matching: {'SUCCESS' if success else 'FAILED'} "
-          f"({len(matches)} matches)")
+    # Module 5 / Module 6: Star Pattern Matching
+    if method == 'triangle':
+        matches, success = match_stars(star_vectors, tri_db, catalogue)
+        print(f"  [M5] Triangle matching: {'SUCCESS' if success else 'FAILED'} "
+              f"({len(matches)} matches)")
+    elif method == 'gnn':
+        matches, success = match_stars_gnn(star_vectors, catalogue)
+        print(f"  [M6] GNN matching: {'SUCCESS' if success else 'FAILED'} "
+              f"({len(matches)} matches)")
+    else:
+        raise ValueError(f"Unknown method: {method}")
 
     if not success:
         print(f"  ✗ Star identification failed")
-        print(f"    → Module 6 (GNN) not yet implemented (Phase 2)")
         return None
 
     # Module 7: QUEST
@@ -152,7 +159,7 @@ def process_single_image(filepath, catalogue, tri_db, verbose=False):
 
     # Module 9: Format output
     gt_q = gt['quaternion'] if gt else None
-    attitude = format_output(quest_result, method='triangle', ground_truth_q=gt_q)
+    attitude = format_output(quest_result, method=method, ground_truth_q=gt_q)
 
     elapsed = time.time() - start
 
@@ -189,7 +196,8 @@ def cmd_demo(args):
     print(f"    {result['n_stars_rendered']} stars rendered")
 
     # Process it
-    attitude = process_single_image(demo_path, catalogue, tri_db, verbose=True)
+    method = getattr(args, 'method', 'triangle')
+    attitude = process_single_image(demo_path, catalogue, tri_db, method=method, verbose=True)
 
     if attitude and result['true_quaternion'] is not None:
         from catalogue.catalogue_utils import quaternion_angle
@@ -204,7 +212,8 @@ def cmd_process(args):
         sys.exit(1)
 
     catalogue, tri_db = load_resources()
-    process_single_image(args.image, catalogue, tri_db, verbose=args.verbose)
+    method = getattr(args, 'method', 'triangle')
+    process_single_image(args.image, catalogue, tri_db, method=method, verbose=args.verbose)
 
 
 def cmd_validate(args):
@@ -247,6 +256,13 @@ def cmd_occlusion(args):
     run_occlusion_experiment(catalogue, tri_db, image_dir=image_dir)
 
 
+def cmd_train_gnn(args):
+    """Train the GNN model."""
+    print("\nInitializing GNN Training...")
+    import train_gnn
+    train_gnn.train_model()
+
+
 def cmd_skyview(args):
     """Download and validate with SkyView images."""
     from validation.skyview_fetcher import fetch_skyview_images
@@ -276,6 +292,7 @@ Examples:
   python main.py --generate 50             Generate 50 synthetic images
   python main.py --occlusion               Run occlusion experiment
   python main.py --skyview --count 10      Download 10 SkyView images
+  python main.py --train-gnn               Train the GNN model
         """
     )
 
@@ -289,12 +306,16 @@ Examples:
     parser.add_argument('--output-dir', type=str, help='Output directory for generation')
     parser.add_argument('--count', type=int, help='Number of images (for skyview/generate)')
     parser.add_argument('--verbose', '-v', action='store_true', help='Verbose output')
+    parser.add_argument('--method', type=str, choices=['triangle', 'gnn'], default='triangle', help='Matching method (triangle or gnn)')
+    parser.add_argument('--train-gnn', action='store_true', help='Train the GNN model')
 
     args = parser.parse_args()
     setup_logging(args.verbose)
 
     # Dispatch to appropriate command
-    if args.demo:
+    if args.train_gnn:
+        cmd_train_gnn(args)
+    elif args.demo:
         cmd_demo(args)
     elif args.image:
         cmd_process(args)

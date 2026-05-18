@@ -16,5 +16,8 @@ matplotlib>=3.7.0
 # astroquery covers VizieR and SkyView
 
 # Optional: for future GNN module
-# torch>=2.0.0
-# torch-geometric>=2.3.0
+torch>=2.0.0
+torch-geometric>=2.3.0
+
+# UI
+streamlit>=1.30.0
